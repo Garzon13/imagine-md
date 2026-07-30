@@ -1,0 +1,18 @@
+# macOS
+.DS_Store
+**/.DS_Store
+
+# Private planning — pricing, tier matrix, licensing/IP strategy. Intentionally not published.
+docs/business-and-security-plan.md
+
+# Internal design source (Claude Design .dc.html files + third-party dc-runtime bundle)
+design/
+
+# Build artifacts — the packaged extension ships as a GitHub Release asset, not in the tree
+*.zip
+
+# Editor / tooling
+.vscode/
+.idea/
+node_modules/
+*.log

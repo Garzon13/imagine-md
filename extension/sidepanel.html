@@ -1,0 +1,565 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Imagine</title>
+  <!-- Faithful vanilla port of design/Imagine Extension.dc.html (a Claude Design DC/React file).
+       Hand-translated from {{ }} bindings / <sc-if> / <sc-for> to plain HTML + sidepanel.js so it runs
+       as an MV3 side panel. Visual + the design's own interactions only — the extension's real capture
+       flow (pick → imagine.md → copy/download) and the dynamic site title are NOT wired yet. -->
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin="">
+  <link href="https://fonts.googleapis.com/css2?family=Anybody:wght@400;500;600;700;800&family=DM+Sans:wght@400;500;700&family=Space+Mono:wght@400;700&display=swap" rel="stylesheet">
+  <style>
+    *{ box-sizing:border-box; }
+    html,body{ margin:0; height:100%; }
+    [hidden]{ display:none !important; }
+    /* flexbox overflow guard — let column flex items shrink below content so the fixed-width design
+       never overflows a narrower side panel (fixed-size icons keep their width). */
+    #view-menu, #view-pagesystem, #view-app, #view-company, #view-similar,
+    #view-menu *, #view-pagesystem *, #view-app *{ min-width:0; }
+
+    body.imagine-root{
+      --surface:#203650; --chrome:#17293D; --outer:#101E2E;
+      --fg-rgb:236,244,253; --accent-rgb:64,128,255; --accent2-rgb:38,224,210;
+      --pos-rgb:54,232,158; --pink-rgb:255,116,214;
+      color:rgb(var(--fg-rgb));
+      background:var(--surface);
+      font-family:'DM Sans', sans-serif;
+      display:flex; flex-direction:column; overflow:hidden;
+      -webkit-font-smoothing:antialiased;
+    }
+    .gridbg{
+      background-color:var(--surface);
+      background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='128' height='128'%3E%3Cg stroke='rgba(254,240,213,0.14)' stroke-width='1'%3E%3Cline x1='64' y1='58' x2='64' y2='70'/%3E%3Cline x1='58' y1='64' x2='70' y2='64'/%3E%3C/g%3E%3C/svg%3E"), linear-gradient(90deg, rgba(var(--fg-rgb),0.035) 1px, transparent 1px);
+      background-size:128px 128px, 64px 64px;
+      background-position:calc(100% - 5.6px) 0, calc(100% - 5.6px) 0;
+    }
+    .appscroll{ overflow-y:auto; }
+    .appscroll::-webkit-scrollbar{ width:5.6px; }
+    .appscroll::-webkit-scrollbar-thumb{ background:rgba(var(--fg-rgb),0.18); }
+    .appscroll::-webkit-scrollbar-track{ background:transparent; }
+
+    .toolcard{ position:relative; }
+    .toolcard .cardline{ transition:stroke-dasharray 1.6s ease; }
+    .toolcard:hover .cardline{ stroke-dasharray:3.18 0.02; }
+
+    /* collapsible chevrons — one chevron that rotates up when its section is expanded */
+    [data-toggle]{ cursor:pointer; }
+    .chev{ transition:transform .2s ease; }
+    [data-toggle][aria-expanded="true"] .chev,
+    .chev[aria-expanded="true"]{ transform:rotate(180deg); }
+
+    /* save toggle (+ / check) */
+    .savebtn{ flex:0 0 auto; width:38px; height:38px; border:1px solid rgba(var(--fg-rgb),0.3);
+      background:rgba(var(--fg-rgb),0.06); display:flex; align-items:center; justify-content:center;
+      cursor:pointer; color:rgb(var(--fg-rgb)); }
+    .savebtn.saved{ background:rgb(var(--pos-rgb)); border-color:rgb(var(--pos-rgb)); }
+
+    /* "Full DNA" — neon pink pulse so it reads as a clickable button */
+    @keyframes dnaGlow{
+      0%,100%{ border-color:rgba(var(--pink-rgb),0.55); box-shadow:0 0 4px rgba(var(--pink-rgb),0.22); text-shadow:0 0 4px rgba(var(--pink-rgb),0.2); }
+      50%{ border-color:rgba(var(--pink-rgb),1); box-shadow:0 0 12px 2px rgba(var(--pink-rgb),0.6), 0 0 22px 5px rgba(var(--pink-rgb),0.22); text-shadow:0 0 9px rgba(var(--pink-rgb),0.78); }
+    }
+    .dna-btn{ animation:dnaGlow 1.5s ease-in-out infinite; }
+    .dna-btn:hover{ filter:brightness(1.18); }
+
+    @keyframes imgpulse{ 0%,100%{ opacity:.3; } 50%{ opacity:.65; } }
+    .skel{ animation:imgpulse 1.2s ease-in-out infinite; }
+    @keyframes capgrow{ from{ transform:scaleX(0); } to{ transform:scaleX(1); } }
+    .cap-bar{ transform-origin:left center; }
+    @media (prefers-reduced-motion:reduce){
+      .skel{ animation:none; } .toolcard .cardline{ transition:none; } .chev{ transition:none; }
+      .cap-bar{ animation:none !important; }
+      .dna-btn{ animation:none; box-shadow:0 0 8px rgba(var(--pink-rgb),0.5); }
+    }
+  </style>
+</head>
+<body class="imagine-root">
+
+  <!-- NOTE: no custom title bar — Chrome draws the side-panel's own OS title bar (icon + extension name
+       + pin + close) automatically from the manifest, so a second one here would just duplicate it
+       (Apollo-style: OS title bar + one app header). Each view supplies its own single top header. -->
+
+  <!-- ============ MENU VIEW ============ -->
+  <div id="view-menu" class="gridbg" hidden style="flex:1; display:flex; flex-direction:column; min-height:0;">
+    <div class="appscroll" style="flex:1; padding:20px 22px 0;">
+      <div style="display:flex; align-items:center; justify-content:space-between; margin-bottom:22px;">
+        <div style="display:flex; align-items:center; gap:9px;">
+          <svg viewBox="0 0 118 118" width="22" height="22" fill="none" style="flex:0 0 auto;">
+            <path d="M4 30 V12 a8 8 0 0 1 8 -8 H30" stroke="rgb(var(--accent2-rgb))" stroke-width="9" stroke-linecap="round"></path>
+            <path d="M88 4 H106 a8 8 0 0 1 8 8 V30" stroke="rgb(var(--accent2-rgb))" stroke-width="9" stroke-linecap="round"></path>
+            <path d="M114 88 V106 a8 8 0 0 1 -8 8 H88" stroke="rgb(var(--accent2-rgb))" stroke-width="9" stroke-linecap="round"></path>
+            <path d="M30 114 H12 a8 8 0 0 1 -8 -8 V88" stroke="rgb(var(--accent2-rgb))" stroke-width="9" stroke-linecap="round"></path>
+            <text x="59" y="62" dominant-baseline="central" text-anchor="middle" font-family="'Space Mono', monospace" font-weight="700" font-size="52" fill="rgb(var(--fg-rgb))">i</text>
+          </svg>
+          <span style="font-family:'Anybody', sans-serif; font-weight:600; font-size:22px; letter-spacing:-0.8px; color:rgb(var(--fg-rgb));">imagine</span>
+        </div>
+        <button data-view="company" style="border:1px solid rgba(var(--fg-rgb),0.3); background:rgba(var(--fg-rgb),0.1); width:32px; height:30px; display:flex; align-items:center; justify-content:center; cursor:pointer; color:rgb(var(--fg-rgb));">
+          <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><line x1="4" y1="4" x2="4" y2="20"></line><polyline points="14 8 10 12 14 16"></polyline><line x1="10" y1="12" x2="19" y2="12"></line></svg>
+        </button>
+      </div>
+
+      <div data-view="pagesystem" style="display:flex; align-items:center; gap:13px; padding:13px 2px; cursor:pointer; color:rgb(var(--fg-rgb));">
+        <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-opacity="0.75" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M3 6h18"></path><path d="M7 12h10"></path><path d="M11 18h6"></path><circle cx="4" cy="12" r="0.6" fill="currentColor"></circle><circle cx="8" cy="18" r="0.6" fill="currentColor"></circle></svg>
+        <span style="font-family:'DM Sans', sans-serif; font-size:17px; color:rgb(var(--fg-rgb));">Page System Language</span>
+        <svg style="margin-left:auto;" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-opacity="0.5" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><polyline points="9 6 15 12 9 18"></polyline></svg>
+      </div>
+
+      <div data-view="similar" style="display:flex; align-items:center; gap:13px; padding:13px 2px; cursor:pointer; color:rgb(var(--fg-rgb));">
+        <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-opacity="0.75" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><polyline points="3 17 9 11 13 15 21 7"></polyline><polyline points="15 7 21 7 21 13"></polyline></svg>
+        <span style="font-family:'DM Sans', sans-serif; font-size:17px; color:rgb(var(--fg-rgb));">Recent Captures</span>
+        <svg style="margin-left:auto;" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-opacity="0.5" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><polyline points="9 6 15 12 9 18"></polyline></svg>
+      </div>
+
+      <div style="height:1px; border-top:1px dashed rgba(var(--fg-rgb),0.2); margin:8px 0 14px;"></div>
+
+      <div data-action="shareImagine" style="display:flex; align-items:center; gap:13px; padding:13px 2px; cursor:pointer;">
+        <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-opacity="0.75" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><circle cx="18" cy="5" r="3"></circle><circle cx="6" cy="12" r="3"></circle><circle cx="18" cy="19" r="3"></circle><line x1="8.6" y1="10.5" x2="15.4" y2="6.5"></line><line x1="8.6" y1="13.5" x2="15.4" y2="17.5"></line></svg>
+        <span data-share-label style="font-family:'DM Sans', sans-serif; font-size:17px; color:rgb(var(--fg-rgb));">Share imagine</span>
+      </div>
+      <div data-action="reportIssue" style="display:flex; align-items:center; gap:13px; padding:13px 2px; cursor:pointer;">
+        <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-opacity="0.75" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"></path><line x1="12" y1="8" x2="12" y2="12"></line><line x1="12" y1="15" x2="12.01" y2="15"></line></svg>
+        <span style="font-family:'DM Sans', sans-serif; font-size:17px; color:rgb(var(--fg-rgb));">Report an issue or feedback</span>
+      </div>
+    </div>
+
+    <div style="flex:0 0 auto; display:flex; align-items:center; gap:8px; padding:16px 22px; border-top:1px dashed rgba(var(--fg-rgb),0.2);">
+      <span style="font-family:'Space Mono', monospace; font-size:11px; letter-spacing:0.4px; text-transform:uppercase; color:rgba(var(--fg-rgb),0.5);">Version</span>
+      <span style="font-family:'Space Mono', monospace; font-size:11px; letter-spacing:0.4px; color:rgb(var(--fg-rgb));">1.0.0</span>
+      <button style="margin-left:auto; display:inline-flex; align-items:center; gap:6px; border:1px solid rgba(var(--pink-rgb),0.45); background:rgba(var(--pink-rgb),0.12); color:rgb(var(--pink-rgb)); font-family:'Space Mono', monospace; font-size:11px; letter-spacing:0.5px; text-transform:uppercase; padding:7px 12px; cursor:pointer;">
+        <svg viewBox="0 0 24 24" width="13" height="13" fill="currentColor"><path d="M12 21.35l-1.45-1.32C5.4 15.36 2 12.28 2 8.5 2 5.42 4.42 3 7.5 3c1.74 0 3.41.81 4.5 2.09C13.09 3.81 14.76 3 16.5 3 19.58 3 22 5.42 22 8.5c0 3.78-3.4 6.86-8.55 11.54L12 21.35z"></path></svg>
+        Support
+      </button>
+    </div>
+  </div>
+
+  <!-- ============ PAGE SYSTEM LANGUAGE (audit) ============ -->
+  <div id="view-pagesystem" class="gridbg" hidden style="flex:1; display:flex; flex-direction:column; min-height:0;">
+
+    <!-- page header -->
+    <div style="flex:0 0 auto; display:flex; align-items:center; gap:12px; padding:13px 16px; border-bottom:1px dashed rgba(var(--fg-rgb),0.18);">
+      <button data-view="menu" style="background:none; border:none; padding:4px; cursor:pointer; display:flex; color:rgb(var(--fg-rgb));">
+        <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="15 18 9 12 15 6"></polyline></svg>
+      </button>
+      <div data-site-badge style="flex:0 0 auto; width:34px; height:34px; background:rgba(var(--pos-rgb),0.14); border:1px solid rgba(var(--pos-rgb),0.4); color:rgb(var(--pos-rgb)); display:flex; align-items:center; justify-content:center;">
+        <svg width="20" height="20" viewBox="0 0 118 118" fill="none"><path d="M4 30 V12 a8 8 0 0 1 8 -8 H30" stroke="currentColor" stroke-width="10" stroke-linecap="round"></path><path d="M88 4 H106 a8 8 0 0 1 8 8 V30" stroke="currentColor" stroke-width="10" stroke-linecap="round"></path><path d="M114 88 V106 a8 8 0 0 1 -8 8 H88" stroke="currentColor" stroke-width="10" stroke-linecap="round"></path><path d="M30 114 H12 a8 8 0 0 1 -8 -8 V88" stroke="currentColor" stroke-width="10" stroke-linecap="round"></path><text x="59" y="63" dominant-baseline="central" text-anchor="middle" font-family="'Space Mono', monospace" font-weight="700" font-size="56" fill="currentColor">i</text></svg>
+      </div>
+      <div style="flex:1; min-width:0;">
+        <div data-site-name style="font-family:'Anybody', sans-serif; font-weight:600; font-size:16px; letter-spacing:-0.4px; color:rgb(var(--fg-rgb)); line-height:1.1;">Greptile</div>
+        <div data-site-host style="font-family:'Space Mono', monospace; font-size:10px; color:rgba(var(--fg-rgb),0.55); margin-top:2px;">greptile.com</div>
+      </div>
+      <button data-action="runAudit" style="flex:0 0 auto; width:32px; height:32px; border:1px solid rgba(var(--fg-rgb),0.3); background:rgba(var(--fg-rgb),0.1); display:flex; align-items:center; justify-content:center; cursor:pointer; color:rgb(var(--fg-rgb));">
+        <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a9 9 0 1 1-3-6.7L21 8"></path><polyline points="21 3 21 8 16 8"></polyline></svg>
+      </button>
+    </div>
+
+    <!-- ===== EMPTY / FIRST-RUN ===== -->
+    <div id="audit-empty" hidden class="appscroll" style="flex:1; padding:20px;">
+      <div style="margin-top:36px; border:1px dashed rgba(var(--fg-rgb),0.35); padding:30px 22px; text-align:center; display:flex; flex-direction:column; align-items:center; gap:16px;">
+        <div style="width:44px; height:44px; border:1px solid rgba(var(--accent2-rgb),0.4); background:rgba(var(--accent2-rgb),0.12); color:rgb(var(--accent2-rgb)); display:flex; align-items:center; justify-content:center;">
+          <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="7"></circle><line x1="21" y1="21" x2="16.65" y2="16.65"></line></svg>
+        </div>
+        <p style="margin:0; font-family:'DM Sans', sans-serif; font-size:14px; line-height:1.5; color:rgba(var(--fg-rgb),0.75);">No audit yet. Scan <strong data-site-host style="color:rgb(var(--fg-rgb));">greptile.com</strong> to map its colors, type and components.</p>
+        <button data-action="runAudit" style="display:flex; align-items:center; justify-content:center; gap:8px; padding:12px 26px; background:rgb(var(--accent-rgb)); color:rgb(var(--fg-rgb)); font-family:'Space Mono', monospace; font-size:11px; font-weight:700; letter-spacing:0.55px; text-transform:uppercase; border:none; clip-path:polygon(9px 0, calc(100% - 9px) 0, 100% 50%, calc(100% - 9px) 100%, 9px 100%, 0 50%); cursor:pointer;">Run audit</button>
+      </div>
+    </div>
+
+    <!-- ===== LOADING ===== -->
+    <div id="audit-loading" hidden class="appscroll" style="flex:1; padding:20px;">
+      <div style="display:flex; gap:10px; margin-bottom:18px;">
+        <div class="skel" style="flex:1; height:52px; border:1px dashed rgba(var(--fg-rgb),0.3);"></div>
+        <div class="skel" style="flex:1; height:52px; border:1px dashed rgba(var(--fg-rgb),0.3);"></div>
+        <div class="skel" style="flex:1; height:52px; border:1px dashed rgba(var(--fg-rgb),0.3);"></div>
+      </div>
+      <div class="skel" style="height:14px; width:40%; background:rgba(var(--fg-rgb),0.12); margin-bottom:14px;"></div>
+      <div style="display:grid; grid-template-columns:repeat(3,1fr); gap:8px; margin-bottom:22px;">
+        <div class="skel" style="height:70px; border:1px dashed rgba(var(--fg-rgb),0.25);"></div>
+        <div class="skel" style="height:70px; border:1px dashed rgba(var(--fg-rgb),0.25);"></div>
+        <div class="skel" style="height:70px; border:1px dashed rgba(var(--fg-rgb),0.25);"></div>
+        <div class="skel" style="height:70px; border:1px dashed rgba(var(--fg-rgb),0.25);"></div>
+        <div class="skel" style="height:70px; border:1px dashed rgba(var(--fg-rgb),0.25);"></div>
+        <div class="skel" style="height:70px; border:1px dashed rgba(var(--fg-rgb),0.25);"></div>
+      </div>
+      <div class="skel" style="height:14px; width:32%; background:rgba(var(--fg-rgb),0.12); margin-bottom:14px;"></div>
+      <div class="skel" style="height:44px; border:1px dashed rgba(var(--fg-rgb),0.25); margin-bottom:10px;"></div>
+      <div class="skel" style="height:44px; border:1px dashed rgba(var(--fg-rgb),0.25);"></div>
+      <p style="margin:20px 0 0; text-align:center; font-family:'Space Mono', monospace; font-size:11px; letter-spacing:0.5px; text-transform:uppercase; color:rgba(var(--fg-rgb),0.5);">Scanning <span data-site-host>greptile.com</span>…</p>
+    </div>
+
+    <!-- ===== DONE (full audit) ===== -->
+    <div id="audit-done" class="appscroll" style="flex:1; min-height:0;">
+
+      <!-- metrics + hero -->
+      <div style="padding:18px 20px 4px;">
+        <div style="display:flex; gap:9px;">
+          <div style="flex:1; border:1px dashed rgba(var(--fg-rgb),0.3); padding:11px 10px; display:flex; align-items:center; gap:8px;">
+            <div style="flex:0 0 auto; width:28px; height:28px; background:rgba(var(--accent2-rgb),0.14); border:1px solid rgba(var(--accent2-rgb),0.4); color:rgb(var(--accent2-rgb)); display:flex; align-items:center; justify-content:center;"><svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l7 10.5A7 7 0 1 1 5 13.5z"></path></svg></div>
+            <div><div data-pg="colors" style="font-family:'Space Mono', monospace; font-weight:700; font-size:15px; color:rgb(var(--accent2-rgb)); line-height:1.1;">12</div><div style="font-family:'Space Mono', monospace; font-size:9px; color:rgba(var(--fg-rgb),0.6);">Colors</div></div>
+          </div>
+          <div style="flex:1; border:1px dashed rgba(var(--fg-rgb),0.3); padding:11px 10px; display:flex; align-items:center; gap:8px;">
+            <div style="flex:0 0 auto; width:28px; height:28px; background:rgba(var(--accent2-rgb),0.14); border:1px solid rgba(var(--accent2-rgb),0.4); color:rgb(var(--accent2-rgb)); display:flex; align-items:center; justify-content:center;"><svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M5 7V5h14v2"></path><line x1="12" y1="5" x2="12" y2="19"></line><line x1="9" y1="19" x2="15" y2="19"></line></svg></div>
+            <div><div data-pg="typefaces" style="font-family:'Space Mono', monospace; font-weight:700; font-size:15px; color:rgb(var(--accent2-rgb)); line-height:1.1;">3</div><div style="font-family:'Space Mono', monospace; font-size:9px; color:rgba(var(--fg-rgb),0.6);">Typefaces</div></div>
+          </div>
+          <div style="flex:1; border:1px dashed rgba(var(--fg-rgb),0.3); padding:11px 10px; display:flex; align-items:center; gap:8px;">
+            <div style="flex:0 0 auto; width:28px; height:28px; background:rgba(var(--accent2-rgb),0.14); border:1px solid rgba(var(--accent2-rgb),0.4); color:rgb(var(--accent2-rgb)); display:flex; align-items:center; justify-content:center;"><svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="4" width="7" height="7"></rect><rect x="13" y="4" width="7" height="7"></rect><rect x="4" y="13" width="7" height="7"></rect><rect x="13" y="13" width="7" height="7"></rect></svg></div>
+            <div><div data-pg="components" style="font-family:'Space Mono', monospace; font-weight:700; font-size:15px; color:rgb(var(--accent2-rgb)); line-height:1.1;">9</div><div style="font-family:'Space Mono', monospace; font-size:9px; color:rgba(var(--fg-rgb),0.6);">Components</div></div>
+          </div>
+        </div>
+        <div style="display:flex; gap:10px; margin-top:14px;">
+          <button data-action="pageDownload" style="flex:1; display:flex; align-items:center; justify-content:center; gap:6px; padding:12px 8px; border:1px solid rgba(var(--fg-rgb),0.3); background:rgba(var(--fg-rgb),0.1); font-family:'Space Mono', monospace; font-size:11px; letter-spacing:0.5px; text-transform:uppercase; color:rgb(var(--fg-rgb)); cursor:pointer;"><svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" style="flex:0 0 auto;"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path><polyline points="7 10 12 15 17 10"></polyline><line x1="12" y1="15" x2="12" y2="3"></line></svg>Full page .md</button>
+          <button data-action="pagePrompt" style="flex:1; padding:12px 16px; border:1px solid rgba(var(--fg-rgb),0.3); background:rgba(var(--fg-rgb),0.1); font-family:'Space Mono', monospace; font-size:11px; letter-spacing:0.5px; text-transform:uppercase; color:rgb(var(--fg-rgb)); cursor:pointer;">Prompt</button>
+        </div>
+      </div>
+
+      <div style="height:1px; border-top:1px dashed rgba(var(--fg-rgb),0.18); margin-top:18px;"></div>
+
+      <!-- 1) COLORS -->
+      <div style="padding:0 20px;">
+        <div data-toggle="colors" aria-expanded="true" style="display:flex; align-items:center; justify-content:space-between; padding:18px 0;">
+          <span style="font-family:'Anybody', sans-serif; font-weight:600; font-size:17px; letter-spacing:-0.3px; color:rgb(var(--fg-rgb));">Colors</span>
+          <svg class="chev" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-opacity="0.7" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polyline points="6 9 12 15 18 9"></polyline></svg>
+        </div>
+        <div data-pg-colors data-panel="colors" style="padding-bottom:18px;"></div>
+      </div>
+      <div style="height:1px; border-top:1px dashed rgba(var(--fg-rgb),0.18);"></div>
+
+      <!-- 2) TYPOGRAPHY -->
+      <div style="padding:0 20px;">
+        <div data-toggle="typo" aria-expanded="true" style="display:flex; align-items:center; justify-content:space-between; padding:18px 0;">
+          <span style="font-family:'Anybody', sans-serif; font-weight:600; font-size:17px; letter-spacing:-0.3px; color:rgb(var(--fg-rgb));">Typography</span>
+          <svg class="chev" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-opacity="0.7" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polyline points="6 9 12 15 18 9"></polyline></svg>
+        </div>
+        <div data-pg-type data-panel="typo" style="padding-bottom:8px;"></div>
+      </div>
+      <div style="height:1px; border-top:1px dashed rgba(var(--fg-rgb),0.18);"></div>
+
+      <!-- 3) COMPONENTS -->
+      <div style="padding:0 20px;">
+        <div data-toggle="components" aria-expanded="true" style="display:flex; align-items:center; justify-content:space-between; padding:18px 0;">
+          <span style="font-family:'Anybody', sans-serif; font-weight:600; font-size:17px; letter-spacing:-0.3px; color:rgb(var(--fg-rgb));">Components</span>
+          <svg class="chev" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-opacity="0.7" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polyline points="6 9 12 15 18 9"></polyline></svg>
+        </div>
+        <div data-pg-comp data-panel="components" style="padding-bottom:18px; display:grid; grid-template-columns:1fr 1fr; gap:10px;"></div>
+      </div>
+      <div style="height:1px; border-top:1px dashed rgba(var(--fg-rgb),0.18);"></div>
+
+      <!-- 4) VISUAL LANGUAGE -->
+      <div style="padding:0 20px;">
+        <div data-toggle="visual" aria-expanded="true" style="display:flex; align-items:center; justify-content:space-between; padding:18px 0;">
+          <span style="font-family:'Anybody', sans-serif; font-weight:600; font-size:17px; letter-spacing:-0.3px; color:rgb(var(--fg-rgb));">Visual language</span>
+          <svg class="chev" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-opacity="0.7" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polyline points="6 9 12 15 18 9"></polyline></svg>
+        </div>
+        <div data-panel="visual" style="padding-bottom:24px;">
+          <div style="padding:4px 0 14px;">
+            <div style="font-family:'Space Mono', monospace; font-size:10px; letter-spacing:0.4px; text-transform:uppercase; color:rgba(var(--fg-rgb),0.5); margin-bottom:10px;">Spacing scale</div>
+            <div style="display:flex; align-items:flex-end; gap:8px;">
+              <div style="display:flex; flex-direction:column; align-items:center; gap:5px;"><div style="width:4px; height:18px; background:rgba(var(--accent2-rgb),0.55);"></div><span style="font-family:'Space Mono', monospace; font-size:9px; color:rgba(var(--fg-rgb),0.5);">4</span></div>
+              <div style="display:flex; flex-direction:column; align-items:center; gap:5px;"><div style="width:8px; height:18px; background:rgba(var(--accent2-rgb),0.55);"></div><span style="font-family:'Space Mono', monospace; font-size:9px; color:rgba(var(--fg-rgb),0.5);">8</span></div>
+              <div style="display:flex; flex-direction:column; align-items:center; gap:5px;"><div style="width:12px; height:18px; background:rgba(var(--accent2-rgb),0.55);"></div><span style="font-family:'Space Mono', monospace; font-size:9px; color:rgba(var(--fg-rgb),0.5);">12</span></div>
+              <div style="display:flex; flex-direction:column; align-items:center; gap:5px;"><div style="width:16px; height:18px; background:rgba(var(--accent2-rgb),0.55);"></div><span style="font-family:'Space Mono', monospace; font-size:9px; color:rgba(var(--fg-rgb),0.5);">16</span></div>
+              <div style="display:flex; flex-direction:column; align-items:center; gap:5px;"><div style="width:24px; height:18px; background:rgba(var(--accent2-rgb),0.55);"></div><span style="font-family:'Space Mono', monospace; font-size:9px; color:rgba(var(--fg-rgb),0.5);">24</span></div>
+              <div style="display:flex; flex-direction:column; align-items:center; gap:5px;"><div style="width:32px; height:18px; background:rgba(var(--accent2-rgb),0.55);"></div><span style="font-family:'Space Mono', monospace; font-size:9px; color:rgba(var(--fg-rgb),0.5);">32</span></div>
+            </div>
+          </div>
+          <div style="display:flex; align-items:center; justify-content:space-between; gap:12px; padding:13px 0; border-top:1px dashed rgba(var(--fg-rgb),0.15);">
+            <span style="font-family:'Space Mono', monospace; font-size:10px; letter-spacing:0.4px; text-transform:uppercase; color:rgba(var(--fg-rgb),0.5);">Radii</span>
+            <span style="font-family:'Space Mono', monospace; font-size:11px; color:rgb(var(--fg-rgb));">0px · <span style="color:rgb(var(--pos-rgb));">Sharp</span></span>
+          </div>
+          <div style="padding:13px 0; border-top:1px dashed rgba(var(--fg-rgb),0.15);">
+            <div style="font-family:'Space Mono', monospace; font-size:10px; letter-spacing:0.4px; text-transform:uppercase; color:rgba(var(--fg-rgb),0.5); margin-bottom:10px;">Borders</div>
+            <div style="display:flex; gap:10px;">
+              <div style="flex:1; height:30px; border:1px solid rgba(var(--fg-rgb),0.5); display:flex; align-items:center; justify-content:center; font-family:'Space Mono', monospace; font-size:9px; color:rgba(var(--fg-rgb),0.6);">solid 1px</div>
+              <div style="flex:1; height:30px; border:1px dashed rgba(var(--fg-rgb),0.5); display:flex; align-items:center; justify-content:center; font-family:'Space Mono', monospace; font-size:9px; color:rgba(var(--fg-rgb),0.6);">dashed 1px</div>
+            </div>
+          </div>
+          <div style="display:flex; align-items:center; justify-content:space-between; gap:12px; padding:13px 0; border-top:1px dashed rgba(var(--fg-rgb),0.15);">
+            <span style="font-family:'Space Mono', monospace; font-size:10px; letter-spacing:0.4px; text-transform:uppercase; color:rgba(var(--fg-rgb),0.5);">Elevation</span>
+            <div style="display:flex; align-items:center; gap:10px;"><div style="width:54px; height:28px; background:var(--surface); border:1px solid rgba(var(--fg-rgb),0.2); box-shadow:0 8px 18px rgba(0,0,0,0.5);"></div><span style="font-family:'Space Mono', monospace; font-size:10px; color:rgba(var(--fg-rgb),0.6);">1 level</span></div>
+          </div>
+          <div style="display:flex; align-items:center; justify-content:space-between; gap:12px; padding:13px 0; border-top:1px dashed rgba(var(--fg-rgb),0.15);">
+            <span style="font-family:'Space Mono', monospace; font-size:10px; letter-spacing:0.4px; text-transform:uppercase; color:rgba(var(--fg-rgb),0.5);">Motion</span>
+            <span style="font-family:'Space Mono', monospace; font-size:11px; color:rgb(var(--fg-rgb)); text-align:right;">150 / 300ms · ease-out</span>
+          </div>
+          <div style="display:flex; align-items:center; justify-content:space-between; gap:12px; padding:13px 0; border-top:1px dashed rgba(var(--fg-rgb),0.15);">
+            <span style="font-family:'Space Mono', monospace; font-size:10px; letter-spacing:0.4px; text-transform:uppercase; color:rgba(var(--fg-rgb),0.5);">Icons</span>
+            <span style="font-family:'Space Mono', monospace; font-size:11px; color:rgb(var(--fg-rgb));">Line · 1.6px stroke</span>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ============ APP VIEW (header + company/similar) ============ -->
+  <div id="view-app" style="flex:1; display:flex; flex-direction:column; min-height:0;">
+
+    <!-- app header -->
+    <div style="flex:0 0 auto; height:56px; background:var(--chrome); border-bottom:1px solid rgba(var(--fg-rgb),0.08); display:flex; align-items:center; padding:0 16px; gap:13px;">
+      <button data-view="menu" style="background:none; border:none; padding:4px; cursor:pointer; display:flex;">
+        <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" style="stroke:#ecf4fdd8;"><line x1="3" y1="7" x2="21" y2="7"></line><line x1="3" y1="12" x2="21" y2="12"></line><line x1="3" y1="17" x2="21" y2="17"></line></svg>
+      </button>
+      <div style="display:flex; align-items:center; gap:7px;">
+        <svg viewBox="0 0 118 118" width="19" height="19" fill="none" style="flex:0 0 auto;">
+          <path d="M4 30 V12 a8 8 0 0 1 8 -8 H30" stroke="rgb(var(--accent2-rgb))" stroke-width="9" stroke-linecap="round"></path>
+          <path d="M88 4 H106 a8 8 0 0 1 8 8 V30" stroke="rgb(var(--accent2-rgb))" stroke-width="9" stroke-linecap="round"></path>
+          <path d="M114 88 V106 a8 8 0 0 1 -8 8 H88" stroke="rgb(var(--accent2-rgb))" stroke-width="9" stroke-linecap="round"></path>
+          <path d="M30 114 H12 a8 8 0 0 1 -8 -8 V88" stroke="rgb(var(--accent2-rgb))" stroke-width="9" stroke-linecap="round"></path>
+          <text x="59" y="62" dominant-baseline="central" text-anchor="middle" font-family="'Space Mono', monospace" font-weight="700" font-size="52" fill="rgb(var(--fg-rgb))">i</text>
+        </svg>
+        <span style="font-family:'Anybody', sans-serif; font-weight:600; font-size:19px; letter-spacing:-0.7px; color:rgb(var(--fg-rgb));">imagine</span>
+      </div>
+      <div style="margin-left:auto; display:flex; align-items:center; gap:14px;">
+        <button data-action="refreshAll" title="Start fresh — back to home + re-read this page (keeps your captures)" style="background:none; border:none; padding:4px; cursor:pointer; display:flex; color:rgb(var(--fg-rgb));">
+          <svg class="refresh-ic" viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a9 9 0 1 1-3-6.7L21 8"></path><polyline points="21 3 21 8 16 8"></polyline></svg>
+        </button>
+      </div>
+    </div>
+
+    <!-- ===== HOME (company) ===== -->
+    <div id="view-company" class="appscroll gridbg" style="flex:1; min-height:0;">
+
+      <div style="padding:20px 20px 22px;">
+        <div style="display:flex; align-items:center; gap:11px;">
+          <div data-site-badge style="flex:0 0 auto; width:34px; height:34px; background:rgba(var(--pos-rgb),0.14); border:1px solid rgba(var(--pos-rgb),0.4); color:rgb(var(--pos-rgb)); display:flex; align-items:center; justify-content:center;">
+            <svg width="20" height="20" viewBox="0 0 118 118" fill="none"><path d="M4 30 V12 a8 8 0 0 1 8 -8 H30" stroke="currentColor" stroke-width="10" stroke-linecap="round"></path><path d="M88 4 H106 a8 8 0 0 1 8 8 V30" stroke="currentColor" stroke-width="10" stroke-linecap="round"></path><path d="M114 88 V106 a8 8 0 0 1 -8 8 H88" stroke="currentColor" stroke-width="10" stroke-linecap="round"></path><path d="M30 114 H12 a8 8 0 0 1 -8 -8 V88" stroke="currentColor" stroke-width="10" stroke-linecap="round"></path><text x="59" y="63" dominant-baseline="central" text-anchor="middle" font-family="'Space Mono', monospace" font-weight="700" font-size="56" fill="currentColor">i</text></svg>
+          </div>
+          <span data-site-name style="font-family:'Anybody', sans-serif; font-weight:600; font-size:24px; letter-spacing:-0.96px; color:rgb(var(--fg-rgb));">Greptile</span>
+          <div data-view="pagesystem" class="dna-btn" style="margin-left:auto; display:inline-flex; align-items:center; gap:5px; border:1px solid rgba(var(--accent2-rgb),0.5); color:#FF74D6; font-family:'Space Mono', monospace; font-size:10px; font-weight:700; letter-spacing:0.4px; text-transform:uppercase; padding:5px 9px; cursor:pointer; border-color:#ff74d680; background-color:#ff74d629;">
+            <svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 4c0 6 16 10 16 16"></path><path d="M20 4c0 6-16 10-16 16"></path><line x1="6.5" y1="7" x2="17.5" y2="7"></line><line x1="6.5" y1="17" x2="17.5" y2="17"></line></svg>
+            Full DNA
+          </div>
+        </div>
+        <p data-site-host style="margin:10px 0 0; font-family:'Space Mono', monospace; font-size:12px; letter-spacing:0.3px; color:rgba(var(--fg-rgb),0.6);">greptile.com</p>
+
+        <div style="display:flex; justify-content:space-between; gap:12px; margin-top:18px;">
+          <div style="display:flex; align-items:center; gap:8px;">
+            <div style="width:28px; height:28px; display:flex; align-items:center; justify-content:center; background:rgba(var(--accent2-rgb),0.14); border:1px solid rgba(var(--accent2-rgb),0.4); color:rgb(var(--accent2-rgb));"><svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l7 10.5A7 7 0 1 1 5 13.5z"></path></svg></div>
+            <div><div data-read="colors" style="font-family:'Space Mono', monospace; font-weight:700; font-size:11px; line-height:16px; color:rgb(var(--fg-rgb));">12</div><div style="font-family:'Space Mono', monospace; font-size:9px; line-height:13px; color:rgba(var(--fg-rgb),0.6);">Colors</div></div>
+          </div>
+          <div style="display:flex; align-items:center; gap:8px;">
+            <div style="width:28px; height:28px; display:flex; align-items:center; justify-content:center; background:rgba(var(--accent2-rgb),0.14); border:1px solid rgba(var(--accent2-rgb),0.4); color:rgb(var(--accent2-rgb));"><svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M5 7V5h14v2"></path><line x1="12" y1="5" x2="12" y2="19"></line><line x1="9" y1="19" x2="15" y2="19"></line></svg></div>
+            <div><div data-read="typefaces" style="font-family:'Space Mono', monospace; font-weight:700; font-size:11px; line-height:16px; color:rgb(var(--fg-rgb));">3</div><div style="font-family:'Space Mono', monospace; font-size:9px; line-height:13px; color:rgba(var(--fg-rgb),0.6);">Typefaces</div></div>
+          </div>
+          <div style="display:flex; align-items:center; gap:8px;">
+            <div style="width:28px; height:28px; display:flex; align-items:center; justify-content:center; background:rgba(var(--accent2-rgb),0.14); border:1px solid rgba(var(--accent2-rgb),0.4); color:rgb(var(--accent2-rgb));"><svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="4" width="7" height="7"></rect><rect x="13" y="4" width="7" height="7"></rect><rect x="4" y="13" width="7" height="7"></rect><rect x="13" y="13" width="7" height="7"></rect></svg></div>
+            <div><div data-read="components" style="font-family:'Space Mono', monospace; font-weight:700; font-size:11px; line-height:16px; color:rgb(var(--fg-rgb));">9</div><div style="font-family:'Space Mono', monospace; font-size:9px; line-height:13px; color:rgba(var(--fg-rgb),0.6);">Components</div></div>
+          </div>
+        </div>
+
+        <div style="display:flex; gap:12px; margin-top:20px;">
+          <button data-action="genMd" style="flex:1; border:1px solid rgba(var(--fg-rgb),0.3); background:rgba(var(--fg-rgb),0.1); padding:12px; font-family:'Space Mono', monospace; font-size:11px; letter-spacing:0.55px; text-transform:uppercase; color:#5B9BFF; cursor:pointer;">Generate .md</button>
+          <button data-action="copyPrompt" style="flex:1; border:1px solid rgba(var(--fg-rgb),0.3); background:rgba(var(--fg-rgb),0.1); padding:12px; font-family:'Space Mono', monospace; font-size:11px; letter-spacing:0.55px; text-transform:uppercase; color:rgb(var(--fg-rgb)); cursor:pointer;">Copy Prompt</button>
+        </div>
+      </div>
+
+      <div style="height:1px; border-top:1px dashed rgba(var(--fg-rgb),0.18);"></div>
+
+      <!-- Design read -->
+      <div style="padding:0 20px;">
+        <div data-toggle="about" aria-expanded="false" style="display:flex; align-items:center; justify-content:space-between; padding:18px 0;">
+          <span style="font-family:'Anybody', sans-serif; font-weight:600; font-size:17px; letter-spacing:-0.3px; color:rgb(var(--fg-rgb));">Design read</span>
+          <svg class="chev" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-opacity="0.7" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polyline points="6 9 12 15 18 9"></polyline></svg>
+        </div>
+        <div data-panel="about" hidden style="padding-bottom:20px;">
+          <p data-read="summary" style="margin:0; font-family:'DM Sans', sans-serif; font-size:14px; line-height:1.55; color:rgba(var(--fg-rgb),0.8);">Dark, terminal-inspired and high-contrast — sharp corners, monospaced labels and a tight grid give it a precise, engineered tone.</p>
+          <div data-read="tags" style="display:flex; flex-wrap:wrap; gap:8px; margin-top:16px;">
+            <span style="background:rgba(var(--fg-rgb),0.1); border:1px solid rgba(var(--fg-rgb),0.3); color:rgba(var(--fg-rgb),0.8); font-family:'Space Mono', monospace; font-size:11px; padding:6px 10px;">Dark mode</span>
+            <span style="background:rgba(var(--fg-rgb),0.1); border:1px solid rgba(var(--fg-rgb),0.3); color:rgba(var(--fg-rgb),0.8); font-family:'Space Mono', monospace; font-size:11px; padding:6px 10px;">Sharp corners</span>
+            <span style="background:rgba(var(--fg-rgb),0.1); border:1px solid rgba(var(--fg-rgb),0.3); color:rgba(var(--fg-rgb),0.8); font-family:'Space Mono', monospace; font-size:11px; padding:6px 10px;">Monospace</span>
+            <span style="background:rgba(var(--fg-rgb),0.1); border:1px solid rgba(var(--fg-rgb),0.3); color:rgba(var(--fg-rgb),0.8); font-family:'Space Mono', monospace; font-size:11px; padding:6px 10px;">High contrast</span>
+            <span style="background:rgba(var(--fg-rgb),0.1); border:1px solid rgba(var(--fg-rgb),0.3); color:rgba(var(--fg-rgb),0.8); font-family:'Space Mono', monospace; font-size:11px; padding:6px 10px;">Grid-based</span>
+            <span style="background:rgba(var(--fg-rgb),0.1); border:1px solid rgba(var(--fg-rgb),0.3); color:rgba(var(--fg-rgb),0.8); font-family:'Space Mono', monospace; font-size:11px; padding:6px 10px;">+ 7 more</span>
+          </div>
+        </div>
+      </div>
+
+      <div style="height:1px; border-top:1px dashed rgba(var(--fg-rgb),0.18);"></div>
+
+      <!-- Selection (shown when something is selected) -->
+      <div id="selection-card" hidden style="padding:0 20px;">
+        <div style="display:flex; align-items:center; gap:8px; padding:18px 0;">
+          <span style="font-family:'Anybody', sans-serif; font-weight:600; font-size:17px; letter-spacing:-0.3px; color:rgb(var(--fg-rgb));">Selection</span>
+          <button data-action="clearSelection" style="margin-left:auto; display:flex; align-items:center; gap:5px; border:1px solid rgba(var(--fg-rgb),0.3); background:rgba(var(--fg-rgb),0.1); padding:5px 9px; font-family:'Space Mono', monospace; font-size:10px; letter-spacing:0.4px; text-transform:uppercase; color:rgba(var(--fg-rgb),0.75); cursor:pointer;"><svg viewBox="0 0 24 24" width="11" height="11" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><line x1="6" y1="6" x2="18" y2="18"></line><line x1="18" y1="6" x2="6" y2="18"></line></svg>Clear</button>
+          <svg class="chev" data-toggle="selection" aria-expanded="true" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-opacity="0.7" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" style="cursor:pointer;"><polyline points="6 9 12 15 18 9"></polyline></svg>
+        </div>
+        <div data-panel="selection" style="padding-bottom:22px;">
+
+          <!-- identity row -->
+          <div style="display:flex; align-items:center; gap:12px;">
+            <div style="flex:0 0 auto; width:46px; height:46px; border:1px solid rgba(var(--fg-rgb),0.25); background:rgba(var(--fg-rgb),0.05); display:flex; flex-direction:column; align-items:center; justify-content:center; gap:3px;">
+              <div style="width:26px; height:5px; background:rgba(var(--accent-rgb),0.6);"></div>
+              <div style="display:flex; gap:3px;"><div style="width:7px; height:4px; background:rgba(var(--fg-rgb),0.4);"></div><div style="width:7px; height:4px; background:rgba(var(--fg-rgb),0.4);"></div><div style="width:7px; height:4px; background:rgba(var(--fg-rgb),0.4);"></div></div>
+            </div>
+            <div style="flex:1; min-width:0;">
+              <div data-sel="name" style="font-family:'Anybody', sans-serif; font-weight:600; font-size:16px; letter-spacing:-0.3px; color:rgb(var(--fg-rgb)); white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">Primary navigation</div>
+              <div data-sel="selector" style="font-family:'Space Mono', monospace; font-size:11px; color:rgba(var(--fg-rgb),0.55); margin-top:3px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">header &gt; nav.site-nav</div>
+            </div>
+            <span data-sel="type" style="flex:0 0 auto; font-family:'Space Mono', monospace; font-size:10px; letter-spacing:0.4px; text-transform:uppercase; color:rgb(var(--accent2-rgb)); border:1px solid rgba(var(--accent2-rgb),0.45); padding:4px 8px;">Nav</span>
+          </div>
+
+          <!-- colors -->
+          <div style="font-family:'Space Mono', monospace; font-size:10px; letter-spacing:0.4px; text-transform:uppercase; color:rgba(var(--fg-rgb),0.5); margin:18px 0 9px;">Colors</div>
+          <div data-sel="colors" style="display:grid; grid-template-columns:repeat(3,1fr); gap:8px;"></div>
+
+          <!-- spec key facts -->
+          <div style="margin-top:16px; border:1px dashed rgba(var(--fg-rgb),0.3);">
+            <div style="display:flex; align-items:center; justify-content:space-between; gap:10px; padding:9px 12px; border-bottom:1px dashed rgba(var(--fg-rgb),0.2);"><span style="font-family:'Space Mono', monospace; font-size:10px; letter-spacing:0.4px; text-transform:uppercase; color:rgba(var(--fg-rgb),0.5);">Font</span><span data-sel="typeMeta" style="font-family:'Space Mono', monospace; font-size:11px; color:rgb(var(--fg-rgb));">Söhne · 15px · 600</span></div>
+            <div style="display:flex; align-items:center; justify-content:space-between; gap:10px; padding:9px 12px; border-bottom:1px dashed rgba(var(--fg-rgb),0.2);"><span style="font-family:'Space Mono', monospace; font-size:10px; letter-spacing:0.4px; text-transform:uppercase; color:rgba(var(--fg-rgb),0.5);">Size</span><span data-sel="box" style="font-family:'Space Mono', monospace; font-size:11px; color:rgb(var(--fg-rgb));">280 × 56 · pad 12/20</span></div>
+            <div style="display:flex; align-items:center; justify-content:space-between; gap:10px; padding:9px 12px; border-bottom:1px dashed rgba(var(--fg-rgb),0.2);"><span style="font-family:'Space Mono', monospace; font-size:10px; letter-spacing:0.4px; text-transform:uppercase; color:rgba(var(--fg-rgb),0.5);">Radius</span><span data-sel="radius" style="font-family:'Space Mono', monospace; font-size:11px; color:rgb(var(--fg-rgb));">0px · <span style="color:rgb(var(--pos-rgb));">Sharp</span></span></div>
+            <div style="display:flex; align-items:center; justify-content:space-between; gap:10px; padding:9px 12px;"><span style="font-family:'Space Mono', monospace; font-size:10px; letter-spacing:0.4px; text-transform:uppercase; color:rgba(var(--fg-rgb),0.5);">Border / Shadow</span><span data-sel="borderShadow" style="font-family:'Space Mono', monospace; font-size:11px; color:rgb(var(--fg-rgb));">1px solid · none</span></div>
+          </div>
+
+          <!-- states -->
+          <div data-sel="states-wrap" style="display:flex; align-items:center; gap:8px; margin-top:14px;">
+            <span style="font-family:'Space Mono', monospace; font-size:10px; letter-spacing:0.4px; text-transform:uppercase; color:rgba(var(--fg-rgb),0.5);">States</span>
+            <span data-sel="states" style="display:contents;"></span>
+          </div>
+
+          <!-- summary -->
+          <p data-sel="summary" style="margin:16px 0 0; font-family:'DM Sans', sans-serif; font-size:14px; line-height:1.5; color:rgba(var(--fg-rgb),0.8);">Compact horizontal nav — sharp, bordered, with monospaced labels on a near-black surface.</p>
+        </div>
+      </div>
+
+      <!-- Selection empty (shown when nothing selected) -->
+      <div id="no-selection" style="padding:16px 20px;">
+        <button data-action="selectElement" style="width:100%; display:flex; align-items:center; justify-content:center; gap:8px; border:1px dashed rgba(var(--fg-rgb),0.35); background:transparent; padding:14px; font-family:'Space Mono', monospace; font-size:11px; letter-spacing:0.5px; text-transform:uppercase; color:rgba(var(--fg-rgb),0.7); cursor:pointer;"><svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M3 9V3h6"></path><path d="M21 9V3h-6"></path><path d="M3 15v6h6"></path><path d="M21 15v6h-6"></path></svg>Select a section to inspect</button>
+      </div>
+
+      <div style="height:1px; border-top:1px dashed rgba(var(--fg-rgb),0.18);"></div>
+
+      <!-- Recent captures -->
+      <div style="padding:0 20px;">
+        <div data-toggle="captures" aria-expanded="true" style="display:flex; align-items:center; gap:8px; padding:18px 0;">
+          <span style="font-family:'Anybody', sans-serif; font-weight:600; font-size:17px; letter-spacing:-0.3px; color:rgb(var(--fg-rgb));">Recent captures</span>
+          <svg class="chev" style="margin-left:auto;" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-opacity="0.7" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polyline points="6 9 12 15 18 9"></polyline></svg>
+        </div>
+        <div data-panel="captures" style="padding-bottom:22px;">
+          <div id="captures-list" style="display:flex; flex-direction:column; gap:12px;"></div>
+          <button id="captures-more" data-view="similar" hidden style="margin-top:12px; width:100%; display:flex; align-items:center; justify-content:center; gap:6px; padding:11px; border:1px dashed rgba(var(--fg-rgb),0.3); background:rgba(var(--fg-rgb),0.05); font-family:'Space Mono', monospace; font-size:11px; letter-spacing:0.5px; text-transform:uppercase; color:rgba(var(--fg-rgb),0.8); cursor:pointer;">See all captures</button>
+          <div id="captures-empty" hidden style="border:1px dashed rgba(var(--fg-rgb),0.35); padding:24px 18px; text-align:center; display:flex; flex-direction:column; align-items:center; gap:14px;">
+            <div style="width:40px; height:40px; border:1px solid rgba(var(--accent2-rgb),0.4); background:rgba(var(--accent2-rgb),0.12); color:rgb(var(--accent2-rgb)); display:flex; align-items:center; justify-content:center;"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 9V3h6"></path><path d="M21 9V3h-6"></path><path d="M3 15v6h6"></path><path d="M21 15v6h-6"></path></svg></div>
+            <p style="margin:0; font-family:'DM Sans', sans-serif; font-size:14px; line-height:1.5; color:rgba(var(--fg-rgb),0.75);">No captures yet. Select an element to extract its design — it'll show up here.</p>
+            <button data-action="selectElement" style="display:flex; align-items:center; justify-content:center; gap:7px; padding:11px 24px; background:rgb(var(--accent-rgb)); color:rgb(var(--fg-rgb)); font-family:'Space Mono', monospace; font-size:11px; font-weight:700; letter-spacing:0.5px; text-transform:uppercase; border:none; clip-path:polygon(9px 0, calc(100% - 9px) 0, 100% 50%, calc(100% - 9px) 100%, 9px 100%, 0 50%); cursor:pointer;">Select an element</button>
+          </div>
+        </div>
+      </div>
+
+      <div style="height:1px; border-top:1px dashed rgba(var(--fg-rgb),0.18);"></div>
+
+      <!-- Send to -->
+      <div style="padding:0 20px;">
+        <div data-toggle="compat" aria-expanded="true" style="display:flex; align-items:center; justify-content:space-between; padding:20px 0;">
+          <span style="font-family:'Anybody', sans-serif; font-weight:600; font-size:17px; letter-spacing:-0.3px; color:rgb(var(--fg-rgb));">Send to</span>
+          <svg class="chev" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-opacity="0.7" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polyline points="6 9 12 15 18 9"></polyline></svg>
+        </div>
+        <div data-panel="compat" style="padding-bottom:22px;">
+          <p data-sendinfo style="margin:0 0 14px; font-family:'DM Sans', sans-serif; font-size:13px; line-height:1.5; color:rgba(var(--fg-rgb),0.6);">Pick your target — imagine.md is formatted for the agent you select.</p>
+          <div style="display:flex; flex-direction:column; gap:12px;">
+
+            <!-- Claude Code -->
+            <div class="toolcard" style="background:var(--surface); padding:14px; display:flex; align-items:center; gap:13px;"><svg style="position:absolute; inset:0; width:100%; height:100%; overflow:visible; pointer-events:none;" preserveAspectRatio="none" viewBox="0 0 100 100"><rect class="cardline" x="0" y="0" width="100" height="100" fill="none" stroke="rgba(217,119,87,0.85)" stroke-width="1" vector-effect="non-scaling-stroke" pathLength="100" stroke-dasharray="1.6 1.6"></rect></svg>
+              <div style="flex:0 0 auto; width:46px; height:46px; background:rgba(217,119,87,0.12); border:1px solid rgba(var(--fg-rgb),0.25); display:flex; align-items:center; justify-content:center;">
+                <svg viewBox="0 0 100 100" width="30" height="30"><g stroke="#D97757" stroke-width="6.6" stroke-linecap="round"><line x1="50" y1="50" x2="50" y2="12"></line><line x1="50" y1="50" x2="69" y2="17.1"></line><line x1="50" y1="50" x2="82.9" y2="31"></line><line x1="50" y1="50" x2="88" y2="50"></line><line x1="50" y1="50" x2="82.9" y2="69"></line><line x1="50" y1="50" x2="69" y2="82.9"></line><line x1="50" y1="50" x2="50" y2="88"></line><line x1="50" y1="50" x2="31" y2="82.9"></line><line x1="50" y1="50" x2="17.1" y2="69"></line><line x1="50" y1="50" x2="12" y2="50"></line><line x1="50" y1="50" x2="17.1" y2="31"></line><line x1="50" y1="50" x2="31" y2="17.1"></line></g></svg>
+              </div>
+              <div style="flex:1; min-width:0;">
+                <div style="font-family:'Anybody', sans-serif; font-weight:600; font-size:16px; letter-spacing:-0.3px; color:rgb(var(--fg-rgb)); white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">Claude Code</div>
+                <div style="display:flex; align-items:center; gap:6px; margin-top:5px;">
+                  <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-opacity="0.45" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" style="flex:0 0 auto;"><polyline points="4 17 10 11 4 5"></polyline><line x1="12" y1="19" x2="20" y2="19"></line></svg>
+                  <span style="font-family:'Space Mono', monospace; font-size:11px; color:rgba(var(--fg-rgb),0.6); white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">Native · Anthropic</span>
+                </div>
+              </div>
+              <button class="savebtn" data-save="claude">
+                <svg class="ic-check" hidden viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><polyline points="5 12 10 17 19 7"></polyline></svg>
+                <svg class="ic-plus" viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><line x1="12" y1="5" x2="12" y2="19"></line><line x1="5" y1="12" x2="19" y2="12"></line></svg>
+              </button>
+            </div>
+
+            <!-- Codex -->
+            <div class="toolcard" style="background:var(--surface); padding:14px; display:flex; align-items:center; gap:13px;"><svg style="position:absolute; inset:0; width:100%; height:100%; overflow:visible; pointer-events:none;" preserveAspectRatio="none" viewBox="0 0 100 100"><rect class="cardline" x="0" y="0" width="100" height="100" fill="none" stroke="rgba(91,108,239,0.9)" stroke-width="1" vector-effect="non-scaling-stroke" pathLength="100" stroke-dasharray="1.6 1.6"></rect></svg>
+              <div style="flex:0 0 auto; width:46px; height:46px; background:rgba(var(--fg-rgb),0.06); border:1px solid rgba(var(--fg-rgb),0.25); display:flex; align-items:center; justify-content:center; overflow:hidden;">
+                <img src="assets/codex.png" width="36" height="36" alt="Codex" style="display:block;">
+              </div>
+              <div style="flex:1; min-width:0;">
+                <div style="font-family:'Anybody', sans-serif; font-weight:600; font-size:16px; letter-spacing:-0.3px; color:rgb(var(--fg-rgb)); white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">Codex</div>
+                <div style="display:flex; align-items:center; gap:6px; margin-top:5px;">
+                  <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-opacity="0.45" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" style="flex:0 0 auto;"><polyline points="4 17 10 11 4 5"></polyline><line x1="12" y1="19" x2="20" y2="19"></line></svg>
+                  <span style="font-family:'Space Mono', monospace; font-size:11px; color:rgba(var(--fg-rgb),0.6); white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">CLI · OpenAI</span>
+                </div>
+              </div>
+              <button class="savebtn" data-save="codex">
+                <svg class="ic-check" hidden viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><polyline points="5 12 10 17 19 7"></polyline></svg>
+                <svg class="ic-plus" viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><line x1="12" y1="5" x2="12" y2="19"></line><line x1="5" y1="12" x2="19" y2="12"></line></svg>
+              </button>
+            </div>
+
+            <!-- Cursor -->
+            <div class="toolcard" style="background:var(--surface); padding:14px; display:flex; align-items:center; gap:13px;"><svg style="position:absolute; inset:0; width:100%; height:100%; overflow:visible; pointer-events:none;" preserveAspectRatio="none" viewBox="0 0 100 100"><rect class="cardline" x="0" y="0" width="100" height="100" fill="none" stroke="rgba(237,236,236,0.75)" stroke-width="1" vector-effect="non-scaling-stroke" pathLength="100" stroke-dasharray="1.6 1.6"></rect></svg>
+              <div style="flex:0 0 auto; width:46px; height:46px; background:rgba(var(--fg-rgb),0.06); border:1px solid rgba(var(--fg-rgb),0.25); display:flex; align-items:center; justify-content:center; overflow:hidden;">
+                <svg width="42" height="42" viewBox="600 300 400 400" xmlns="http://www.w3.org/2000/svg"><g clip-path="url(#curclip)"><path fill="#14120B" d="M1000 300H600V700H1000V300Z"></path><path fill="#EDECEC" d="M914.009 428.708L805.624 366.13C802.142 364.121 797.847 364.121 794.37 366.13L685.99 428.708C683.066 430.395 681.261 433.523 681.261 436.903V563.087C681.261 566.472 683.066 569.595 685.99 571.282L794.376 633.86C797.857 635.869 802.153 635.869 805.629 633.86L914.015 571.282C916.939 569.595 918.744 566.467 918.744 563.087V436.903C918.744 433.518 916.939 430.395 914.015 428.708H914.009ZM907.201 441.964L802.571 623.19C801.864 624.412 799.995 623.914 799.995 622.5V503.835C799.995 501.463 798.725 499.272 796.674 498.083L693.907 438.751C692.686 438.044 693.184 436.174 694.598 436.174H903.864C906.837 436.174 908.696 439.393 907.207 441.97L907.201 441.964Z"></path></g><defs><clipPath id="curclip"><rect fill="white" rx="200" height="400" width="400" y="300" x="600"></rect></clipPath></defs></svg>
+              </div>
+              <div style="flex:1; min-width:0;">
+                <div style="font-family:'Anybody', sans-serif; font-weight:600; font-size:16px; letter-spacing:-0.3px; color:rgb(var(--fg-rgb)); white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">Cursor</div>
+                <div style="display:flex; align-items:center; gap:6px; margin-top:5px;">
+                  <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-opacity="0.45" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" style="flex:0 0 auto;"><polyline points="4 17 10 11 4 5"></polyline><line x1="12" y1="19" x2="20" y2="19"></line></svg>
+                  <span style="font-family:'Space Mono', monospace; font-size:11px; color:rgba(var(--fg-rgb),0.6); white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">Rules file · Anysphere</span>
+                </div>
+              </div>
+              <button class="savebtn" data-save="cursor">
+                <svg class="ic-check" hidden viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><polyline points="5 12 10 17 19 7"></polyline></svg>
+                <svg class="ic-plus" viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><line x1="12" y1="5" x2="12" y2="19"></line><line x1="5" y1="12" x2="19" y2="12"></line></svg>
+              </button>
+            </div>
+
+          </div>
+        </div>
+      </div>
+      <div style="height:1px; border-top:1px dashed rgba(var(--fg-rgb),0.18);"></div>
+
+      <!-- Quick start -->
+      <div style="padding:0 20px;">
+        <div data-toggle="news" aria-expanded="true" style="display:flex; align-items:center; justify-content:space-between; padding:20px 0;">
+          <span style="font-family:'Anybody', sans-serif; font-weight:600; font-size:17px; letter-spacing:-0.3px; color:rgb(var(--fg-rgb));">Quick start</span>
+          <svg class="chev" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-opacity="0.7" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polyline points="6 9 12 15 18 9"></polyline></svg>
+        </div>
+        <div data-panel="news" style="padding-bottom:24px; display:flex; flex-direction:column;">
+          <div style="display:flex; align-items:center; gap:12px; padding:9px 0;">
+            <div style="flex:0 0 auto; width:28px; height:28px; border:1px solid rgba(var(--pos-rgb),0.45); background:rgba(var(--pos-rgb),0.14); color:rgb(var(--pos-rgb)); display:flex; align-items:center; justify-content:center;"><svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><polyline points="5 12 10 17 19 7"></polyline></svg></div>
+            <span style="flex:1; font-family:'DM Sans', sans-serif; font-size:14px; color:rgba(var(--fg-rgb),0.55); text-decoration:line-through;">Open imagine on this site</span>
+          </div>
+          <div style="display:flex; align-items:center; gap:12px; padding:9px 0; border-top:1px dashed rgba(var(--fg-rgb),0.15);">
+            <div style="flex:0 0 auto; width:28px; height:28px; border:1px solid rgba(var(--fg-rgb),0.3); display:flex; align-items:center; justify-content:center; font-family:'Space Mono', monospace; font-size:11px; font-weight:700; color:rgb(var(--fg-rgb));">2</div>
+            <span style="flex:1; font-family:'DM Sans', sans-serif; font-size:14px; color:rgb(var(--fg-rgb));">Select an element to capture</span>
+          </div>
+          <div style="display:flex; align-items:center; gap:12px; padding:9px 0; border-top:1px dashed rgba(var(--fg-rgb),0.15);">
+            <div style="flex:0 0 auto; width:28px; height:28px; border:1px solid rgba(var(--fg-rgb),0.3); display:flex; align-items:center; justify-content:center; font-family:'Space Mono', monospace; font-size:11px; font-weight:700; color:rgb(var(--fg-rgb));">3</div>
+            <span style="flex:1; font-family:'DM Sans', sans-serif; font-size:14px; color:rgb(var(--fg-rgb));">Send the spec to your tool</span>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- ===== POPULAR DESIGNS (similar) ===== -->
+    <div id="view-similar" class="appscroll gridbg" hidden style="flex:1; min-height:0; display:flex; flex-direction:column;">
+      <div style="display:flex; align-items:center; gap:12px; padding:14px 18px; border-bottom:1px dashed rgba(var(--fg-rgb),0.18);">
+        <button data-view="company" style="background:none; border:none; padding:4px; cursor:pointer; display:flex; color:rgb(var(--fg-rgb));">
+          <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="15 18 9 12 15 6"></polyline></svg>
+        </button>
+        <span style="font-family:'Anybody', sans-serif; font-weight:600; font-size:18px; letter-spacing:-0.5px; color:rgb(var(--fg-rgb));">Recent Captures</span>
+        <span data-caps-count style="margin-left:auto; display:inline-flex; align-items:center; gap:5px; background:rgba(var(--accent2-rgb),0.14); border:1px solid rgba(var(--accent2-rgb),0.45); color:rgb(var(--accent2-rgb)); font-family:'Space Mono', monospace; font-size:10px; letter-spacing:0.4px; text-transform:uppercase; padding:4px 8px;">0 saved</span>
+      </div>
+
+      <div style="padding:10px 18px 18px;">
+        <div id="captures-full" style="display:flex; flex-direction:column; gap:12px;"></div>
+        <div id="captures-full-empty" hidden style="margin-top:30px; border:1px dashed rgba(var(--fg-rgb),0.35); padding:30px 22px; text-align:center; display:flex; flex-direction:column; align-items:center; gap:16px;">
+          <div style="width:44px; height:44px; border:1px solid rgba(var(--accent2-rgb),0.4); background:rgba(var(--accent2-rgb),0.12); color:rgb(var(--accent2-rgb)); display:flex; align-items:center; justify-content:center;"><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M3 9V3h6"></path><path d="M21 9V3h-6"></path><path d="M3 15v6h6"></path><path d="M21 15v6h-6"></path></svg></div>
+          <p style="margin:0; font-family:'DM Sans', sans-serif; font-size:14px; line-height:1.5; color:rgba(var(--fg-rgb),0.75);">No captures yet. Select an element on any site to extract its design — every capture collects here.</p>
+        </div>
+      </div>
+    </div>
+
+  </div>
+
+  <script src="sidepanel.js"></script>
+</body>
+</html>

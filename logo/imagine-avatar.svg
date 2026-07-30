@@ -1,0 +1,17 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="128" height="128" viewBox="0 0 128 128">
+  <!-- Imagine avatar: full-bleed navy square (no rounded corners) so circle-crop profile pics (Gmail,
+       Web Store dev) look full. Same teal scan-frame + light "i" glyph. -->
+  <rect width="128" height="128" fill="#182E44"/>
+  <g transform="translate(12 12) scale(0.881)">
+    <g fill="none" stroke="#2EE6D6" stroke-width="10" stroke-linecap="round">
+      <path d="M4 30 V12 a8 8 0 0 1 8 -8 H30"/>
+      <path d="M88 4 H106 a8 8 0 0 1 8 8 V30"/>
+      <path d="M114 88 V106 a8 8 0 0 1 -8 8 H88"/>
+      <path d="M30 114 H12 a8 8 0 0 1 -8 -8 V88"/>
+    </g>
+    <g fill="#F2F8FB">
+      <rect x="51.5" y="32" width="15" height="13" rx="3"/>
+      <rect x="51.5" y="51" width="15" height="44" rx="3.5"/>
+    </g>
+  </g>
+</svg>
